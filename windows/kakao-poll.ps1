@@ -243,6 +243,9 @@ public static class Native {
   [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd,StringBuilder s,int n);
   [StructLayout(LayoutKind.Sequential)] private struct GUITHREADINFO { public int cbSize,flags; public IntPtr hwndActive,hwndFocus,hwndCapture,hwndMenuOwner,hwndMoveSize,hwndCaret; public RECT rcCaret; }
   [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread,ref GUITHREADINFO info);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
+  [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd,uint message,IntPtr wParam,IntPtr lParam);
+  public static void SelectAllText(IntPtr hwnd) { SendMessage(hwnd,0x00B1,IntPtr.Zero,new IntPtr(-1)); }
   public static string ClassOf(IntPtr hwnd) { var b=new StringBuilder(256); GetClassName(hwnd,b,b.Capacity); return b.ToString(); }
   public static IntPtr FocusOf(IntPtr hwnd) {
     uint pid; var info=new GUITHREADINFO(); info.cbSize=Marshal.SizeOf(typeof(GUITHREADINFO));
@@ -649,6 +652,7 @@ public static class Native {
       $until=(Get-Date).AddSeconds(15)
       do { $main=Main-Window; if ($null -eq $main) { Start-Sleep -Milliseconds 500 } } while ($null -eq $main -and (Get-Date) -lt $until)
       if ($null -eq $main) { $reason='메인 창 없음'; continue }
+      if (![Native]::IsWindowEnabled($main.handle)) { throw '카카오톡에 열린 안내창이 있습니다. 닫고 다시 실행하세요.' }
       try {
         Activate-UIWindow $main
         $main=Window-Info $main.handle
@@ -667,10 +671,13 @@ public static class Native {
     if ($null -eq $edit) { throw "카카오톡 채팅 검색칸을 찾지 못했습니다 ($reason)." }
     Click-At $edit.x $edit.y $main
     if ([Native]::GetForegroundWindow() -ne $main.handle -or [Native]::FocusOf($main.handle) -ne $edit.handle) { throw '검색칸에 입력할 수 없습니다.' }
-    [Windows.Forms.SendKeys]::SendWait('^a')
+    # Select through a window message: Ctrl+A is KakaoTalk's add-friend shortcut.
+    [Native]::SelectAllText($edit.handle)
+    Start-Sleep -Milliseconds 150
+    if (![Native]::IsWindowEnabled($main.handle) -or [Native]::FocusOf($main.handle) -ne $edit.handle) { throw '검색칸에 입력할 수 없습니다.' }
     Paste-Text $room
     $typed=[Native]::ReadEdit($edit.handle)
-    if ($typed -cne $room) { throw '검색칸에 입력한 이름이 다릅니다.' }
+    if ($typed -cne $room) { throw "검색칸에 입력한 이름이 다릅니다 (글자 수 $($typed.Length))." }
     Log '검색칸에 방 이름 입력'
     Start-Sleep -Milliseconds 1500
     if ([Native]::GetForegroundWindow() -ne $main.handle -or [Native]::FocusOf($main.handle) -ne $edit.handle) { throw '검색 중 활성 창이 변경되었습니다.' }
