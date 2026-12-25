@@ -458,10 +458,19 @@ public static class Native {
     Assert-AutoFields $window
     Log '제목과 3개 선택지 실제 입력값 일치 확인'
   }
+  function Start-Kakao {
+    # Starting the program again also brings a tray-hidden main window back.
+    $running=Get-Process -Name KakaoTalk -ErrorAction SilentlyContinue | Select-Object -First 1
+    $exe=if ($running) { $running.Path } else { @("$env:ProgramFiles\Kakao\KakaoTalk\KakaoTalk.exe","${env:ProgramFiles(x86)}\Kakao\KakaoTalk\KakaoTalk.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1 }
+    if (!$exe) { throw '카카오톡 실행 파일을 찾지 못했습니다.' }
+    if (!$running) { Log '카카오톡이 꺼져 있어 실행' }
+    Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
+  }
   function Wake-Desktop {
     # Keep the PC and display on while running, then let KakaoTalk reconnect.
     [void][Native]::SetThreadExecutionState([uint32]2147483651)
     [Native]::mouse_event(1,1,1,0,[UIntPtr]::Zero)
+    if (!(Get-Process -Name KakaoTalk -ErrorAction SilentlyContinue)) { Start-Kakao }
     Log '화면 켜기 및 연결 대기 (40초)'
     Start-Sleep -Seconds 40
   }
@@ -595,20 +604,6 @@ public static class Native {
     if ($found.Count -gt 1) { throw '카카오톡 메인 창을 하나로 확인하지 못했습니다.' }
     if ($found.Count -eq 1) { return $found[0] }
   }
-  function Show-MainWindow {
-    $running=Get-Process -Name KakaoTalk -ErrorAction SilentlyContinue | Select-Object -First 1
-    $exe=if ($running) { $running.Path } else { @("$env:ProgramFiles\Kakao\KakaoTalk\KakaoTalk.exe","${env:ProgramFiles(x86)}\Kakao\KakaoTalk\KakaoTalk.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1 }
-    if (!$exe) { throw '카카오톡 실행 파일을 찾지 못했습니다.' }
-    $main=Main-Window
-    if ($null -eq $main) {
-      Start-Process -FilePath $exe
-      $until=(Get-Date).AddSeconds(20)
-      do { Start-Sleep -Milliseconds 300; $main=Main-Window } while ($null -eq $main -and (Get-Date) -lt $until)
-    }
-    if ($null -eq $main) { throw '카카오톡 메인 창을 열지 못했습니다. 로그인 상태를 확인하세요.' }
-    Activate-UIWindow $main
-    return (Window-Info $main.handle)
-  }
   function Search-Box($main) {
     $root=[Windows.Automation.AutomationElement]::FromHandle($main.handle)
     $condition=New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
@@ -619,15 +614,28 @@ public static class Native {
   }
   function Open-Room([string]$room) {
     Log '채팅방 창이 없어 이름으로 검색'
-    $main=Show-MainWindow
-    # Chat tab first, so the search covers chat rooms and not friends.
-    Click-At ($main.left+32) ($main.top+118) $main
-    $edit=Search-Box $main
-    if ($null -eq $edit) {
-      Click-At ($main.left+$main.width-112) ($main.top+57) $main
-      $edit=Search-Box $main
-    }
-    if ($null -eq $edit) { throw '카카오톡 채팅 검색칸을 찾지 못했습니다.' }
+    if ($null -eq (Main-Window)) { Start-Kakao }
+    # Right after a fresh start the login screen is shown until auto login finishes, so keep trying.
+    $main=$null; $edit=$null
+    $until=(Get-Date).AddSeconds(60)
+    do {
+      $main=Main-Window
+      if ($null -ne $main) {
+        try {
+          Activate-UIWindow $main
+          $main=Window-Info $main.handle
+          # Chat tab first, so the search covers chat rooms and not friends.
+          Click-At ($main.left+32) ($main.top+118) $main
+          $edit=Search-Box $main
+          if ($null -eq $edit) {
+            Click-At ($main.left+$main.width-112) ($main.top+57) $main
+            $edit=Search-Box $main
+          }
+        } catch { $edit=$null }
+      }
+      if ($null -eq $edit) { Start-Sleep -Seconds 2 }
+    } while ($null -eq $edit -and (Get-Date) -lt $until)
+    if ($null -eq $edit) { throw '카카오톡 채팅 검색칸을 찾지 못했습니다. 로그인 상태를 확인하세요.' }
     $handle=[IntPtr]$edit.Current.NativeWindowHandle
     $box=$edit.Current.BoundingRectangle
     Click-At ([int]($box.Left+$box.Width/2)) ([int]($box.Top+$box.Height/2)) $main
