@@ -438,6 +438,16 @@ public static class Native {
       [Native]::keybd_event(18,0,2,[UIntPtr]::Zero)
       Start-Sleep -Milliseconds 500
     }
+    if ([Native]::GetForegroundWindow() -ne $window.handle -and ![Native]::IsLocked()) {
+      # An elevated window such as Task Manager can block switching. Let the shell minimize it, then restore only this window.
+      Log '앞을 막은 창을 내리고 다시 시도'
+      (New-Object -ComObject Shell.Application).MinimizeAll()
+      Start-Sleep -Milliseconds 900
+      [void][Native]::ShowWindowAsync($window.handle,9)
+      Start-Sleep -Milliseconds 400
+      [Native]::ForceForeground($window.handle)
+      Start-Sleep -Milliseconds 500
+    }
     $front=[Native]::GetForegroundWindow()
     if ($front -ne $window.handle) {
       if ([Native]::IsLocked()) { throw 'Windows 화면이 잠겨 있습니다.' }
