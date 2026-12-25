@@ -103,8 +103,8 @@ dialog{border:1px solid var(--line);border-radius:12px;width:min(420px,90vw);pad
 </section>
 <section id="automation" class="page">
 <header><div><h1>카카오톡 자동화</h1></div><div class="toolbar"><button class="btn primary" id="exportConfig"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg>예약 설정 내보내기</button></div></header>
-<div class="form-layout"><div class="panel panel-pad"><h2>투표 설정</h2><div class="field"><label for="room">일반 단톡방 창 제목</label><input type="text" id="room" placeholder="채팅창 제목 그대로"></div><div class="field"><label for="pollTitle">투표 제목</label><input type="text" id="pollTitle" placeholder="예: {date} (목) 정모"><small>{date} = 목요일 날짜</small><div id="titlePreview" class="notice"></div></div><div class="field"><label for="options">선택지 (한 줄에 하나)</label><textarea id="options" style="min-height:125px" placeholder="참여&#10;불참"></textarea></div><h2>실행 일정</h2><div class="field"><label>요일</label><div class="day-picker" id="days"></div></div><div class="field"><label for="pollTime">실행 시간 (한국 표준시)</label><input type="time" id="pollTime"></div></div>
-<div class="panel panel-pad"><h2>연결 순서</h2><ol class="step-list"><li><span class="num">1</span><div><b>설정 파일 넣기</b><code>poll-config.json</code></div></li><li><span class="num">2</span><div><b>화면 맞추기</b><code>02-calibrate.cmd</code></div></li><li><span class="num">3</span><div><b>등록 전 시험</b><code>03-dry-run.cmd</code></div></li><li><span class="num">4</span><div><b>테스트방 등록</b><code>03b-test-submit.cmd</code></div></li><li><span class="num">5</span><div><b>예약 켜기</b><code>04-schedule.cmd</code></div></li><li><span class="num">6</span><div><b>예약 끄기</b><code>05-unschedule.cmd</code></div></li></ol></div></div>
+<div class="form-layout"><div class="panel panel-pad"><h2>투표 설정</h2><div class="field"><label for="room">일반 단톡방 창 제목</label><input type="text" id="room" placeholder="채팅창 제목 그대로"></div><div class="field"><label for="pollTitle">투표 제목</label><input type="text" id="pollTitle" placeholder="예: {date} (목) 정모"><small>{date} = 목요일 날짜</small><div id="titlePreview" class="notice"></div></div><div class="field"><label for="options">선택지 (한 줄에 하나)</label><textarea id="options" style="min-height:125px" placeholder="참여&#10;불참"></textarea></div><h2>실행 일정</h2><div class="field"><label>요일</label><div class="day-picker" id="days"></div></div><div class="field"><label for="pollTime">실행 시간 (한국 표준시)</label><input type="time" id="pollTime"></div><div class="field"><label for="closeTime">마감 시간 (등록 이틀 뒤)</label><input type="time" id="closeTime" step="300"><div id="closePreview" class="notice"></div></div></div>
+<div class="panel panel-pad"><h2>연결 순서</h2><ol class="step-list"><li><span class="num">1</span><div><b>설정 파일 넣기</b><code>poll-config.json</code></div></li><li><span class="num">2</span><div><b>화면 맞추기</b><code>02-calibrate.cmd</code></div></li><li><span class="num">3</span><div><b>등록 전 시험</b><code>03-dry-run.cmd</code></div></li><li><span class="num">4</span><div><b>테스트방 등록</b><code>03b-test-submit.cmd</code></div></li><li><span class="num">5</span><div><b>절전 해제 시험</b><code>03c-wake-test.cmd</code></div></li><li><span class="num">6</span><div><b>예약 켜기</b><code>04-schedule.cmd</code></div></li><li><span class="num">7</span><div><b>예약 끄기</b><code>05-unschedule.cmd</code></div></li></ol></div></div>
 </section>
 </main></div>
 <dialog id="editDialog"><form method="dialog" id="editForm"><h2>멤버 편집</h2><div class="field"><label for="editName">이름</label><input type="text" id="editName" required></div><div class="field"><label for="editNote">메모</label><input type="text" id="editNote"></div><div class="dialog-actions"><button value="cancel" class="btn" formnovalidate>취소</button><button value="save" class="btn primary">저장</button></div></form></dialog>
@@ -113,7 +113,7 @@ dialog{border:1px solid var(--line);border-radius:12px;width:min(420px,90vw);pad
 'use strict';
 const $=id=>document.getElementById(id);
 const STORE='club-roster-v1';
-const initial=()=>({members:[],votersText:'',compared:false,decisions:{},lastResult:null,config:{room:'',title:'{date} (목) 정모',options:['정모 + 뒷풀이 참가','정모 참가','불참'],days:['Monday'],time:'11:00',timeZone:'Korea Standard Time'}});
+const initial=()=>({members:[],votersText:'',compared:false,decisions:{},lastResult:null,config:{room:'',title:'{date} (목) 정모',options:['정모 + 뒷풀이 참가','정모 참가','불참'],days:['Monday'],time:'11:00',closeTime:'21:00',timeZone:'Korea Standard Time'}});
 let state=initial();
 let storageWarning='';
 const key=s=>String(s).normalize('NFC').trim();const names=s=>String(s).split(/\r\n|\n|\r/).map(key).filter(Boolean);const esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -143,7 +143,7 @@ function normalizeState(data){
  }
  const c=data.config;
  if(c&&typeof c.room==='string'&&typeof c.title==='string'&&Array.isArray(c.options)&&Array.isArray(c.days)&&typeof c.time==='string'){
-  result.config={room:c.room,title:c.title,options:c.options.filter(v=>typeof v==='string'),days:unique(c.days.filter(d=>DAYS.some(x=>x[0]===d))),time:c.time,timeZone:'Korea Standard Time'};
+  result.config={room:c.room,title:c.title,options:c.options.filter(v=>typeof v==='string'),days:unique(c.days.filter(d=>DAYS.some(x=>x[0]===d))),time:c.time,closeTime:typeof c.closeTime==='string'?c.closeTime:'21:00',timeZone:'Korea Standard Time'};
  }
  const saved=data.lastResult;
  if(saved&&typeof saved.savedAt==='string'&&Number.isFinite(Date.parse(saved.savedAt))&&Array.isArray(saved.rows)&&saved.rows.every(r=>r&&typeof r.name==='string'&&['keep','add','exclude'].includes(r.type)&&Object.hasOwn(decisionLabels,r.decision))){
@@ -291,11 +291,21 @@ function renderTitlePreview(){
  const config=state.config;
  const next=nextRunDate(config);
  $('titlePreview').textContent=config.title.includes('{date}')&&next?'다음 예정 제목: '+resolvePollTitle(config.title,next):config.title?'투표 제목: '+config.title:'투표 제목을 입력하세요.';
+ const close=next&&config.closeTime?new Date(next):null;
+ if(close)close.setDate(close.getDate()+2);
+ $('closePreview').textContent=close?'다음 마감: '+(close.getMonth()+1)+'/'+close.getDate()+' ('+'일월화수목금토'[close.getDay()]+') '+config.closeTime:'카카오톡 기본 마감';
 }
-function renderConfig(){$('room').value=state.config.room;$('pollTitle').value=state.config.title;$('options').value=state.config.options.join('\n');$('pollTime').value=state.config.time;$('days').innerHTML=DAYS.map(([d,kr])=>'<label><input type="checkbox" value="'+d+'" '+(state.config.days.includes(d)?'checked':'')+'>'+kr+'</label>').join('');$('days').querySelectorAll('input').forEach(i=>i.onchange=updateConfig);renderTitlePreview()}
-function updateConfig(){state.config={room:$('room').value.trim(),title:$('pollTitle').value.trim(),options:names($('options').value),days:[...$('days').querySelectorAll('input:checked')].map(x=>x.value),time:$('pollTime').value,timeZone:'Korea Standard Time'};renderTitlePreview();save()}
-for(const id of ['room','pollTitle','options','pollTime'])$(id).addEventListener('input',updateConfig);
-$('exportConfig').onclick=()=>{updateConfig();const c=state.config;if(!c.room||!c.title||c.options.length<2||!c.days.length||!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.time)){toast('채팅창 제목, 투표 제목, 선택지 2개 이상, 요일·시간을 입력하세요.');return}if(unique(c.options).length!==c.options.length){toast('중복 선택지를 확인하세요.');return}download('poll-config.json',JSON.stringify(c,null,2),'application/json');toast('다운로드된 파일을 Windows 도구 폴더에 넣으세요.')};
+function validCloseTime(v){
+ if(!v)return true;
+ const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(v);
+ if(!m)return false;
+ const hour=Number(m[1])%12;
+ return hour>=1&&hour<=10&&Number(m[2])%5===0&&Number(m[2])<=45;
+}
+function renderConfig(){$('room').value=state.config.room;$('pollTitle').value=state.config.title;$('options').value=state.config.options.join('\n');$('pollTime').value=state.config.time;$('closeTime').value=state.config.closeTime;$('days').innerHTML=DAYS.map(([d,kr])=>'<label><input type="checkbox" value="'+d+'" '+(state.config.days.includes(d)?'checked':'')+'>'+kr+'</label>').join('');$('days').querySelectorAll('input').forEach(i=>i.onchange=updateConfig);renderTitlePreview()}
+function updateConfig(){state.config={room:$('room').value.trim(),title:$('pollTitle').value.trim(),options:names($('options').value),days:[...$('days').querySelectorAll('input:checked')].map(x=>x.value),time:$('pollTime').value,closeTime:$('closeTime').value,timeZone:'Korea Standard Time'};renderTitlePreview();save()}
+for(const id of ['room','pollTitle','options','pollTime','closeTime'])$(id).addEventListener('input',updateConfig);
+$('exportConfig').onclick=()=>{updateConfig();const c=state.config;if(!c.room||!c.title||c.options.length<2||!c.days.length||!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.time)){toast('채팅창 제목, 투표 제목, 선택지 2개 이상, 요일·시간을 입력하세요.');return}if(unique(c.options).length!==c.options.length){toast('중복 선택지를 확인하세요.');return}if(!validCloseTime(c.closeTime)){toast('마감은 1~10시, 5분 단위(00~45분)로 입력하세요.');return}const {closeTime,...rest}=c;download('poll-config.json',JSON.stringify(closeTime?c:rest,null,2),'application/json');toast('다운로드된 파일을 Windows 도구 폴더에 넣으세요.')};
 updateVoterMeta();renderConfig();renderAll();if(storageWarning)showStorageAlert(storageWarning);const startPage=location.hash.slice(1);if(['roster','compare','automation'].includes(startPage))showPage(startPage);
 </script>
 </body></html>

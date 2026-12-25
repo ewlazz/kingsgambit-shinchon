@@ -1,4 +1,4 @@
-﻿param([ValidateSet('Calibrate','AutoPrepare','DryRun','Schedule','Unschedule','Run','TestSubmit','Validate','Status')][string]$Mode='DryRun')
+﻿param([ValidateSet('Calibrate','AutoPrepare','DryRun','Schedule','Unschedule','Run','TestSubmit','Validate','Status','WakeTest')][string]$Mode='DryRun',[switch]$AfterWake)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $ConfigPath=Join-Path $PSScriptRoot 'poll-config.json'
@@ -38,6 +38,11 @@ function Read-Config {
   if (@($c.days).Count -lt 1 -or @($c.days | Where-Object { $_ -notin @('Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday') }).Count -gt 0) { throw '실행 요일이 올바르지 않습니다.' }
   if (@($c.days | Sort-Object -Unique).Count -ne @($c.days).Count) { throw '중복 실행 요일입니다.' }
   if ($null -ne $c.timeZone -and $c.timeZone -cne 'Korea Standard Time') { throw '지원하지 않는 예약 시간대입니다.' }
+  if ($null -ne $c.closeTime) {
+    if ($c.closeTime -isnot [string] -or $c.closeTime -notmatch '^([01]\d|2[0-3]):([0-5]\d)$') { throw '마감 시간 형식이 올바르지 않습니다.' }
+    $closeHour=[int]$Matches[1]; $closeMinute=[int]$Matches[2]
+    if (($closeHour % 12) -notin 1..10 -or ($closeMinute % 5) -ne 0 -or $closeMinute -gt 45) { throw '마감 시간은 1~10시, 5분 단위(00~45분)만 지원합니다.' }
+  }
   return $c
 }
 function Read-Macro($config) {
@@ -104,6 +109,10 @@ function Show-Config($config) {
   } else { Write-Host "투표 제목: $($config.title)" }
   for ($i=0; $i -lt @($config.options).Count; $i++) { Write-Host ("  {0}. {1}" -f ($i+1),$config.options[$i]) }
   Write-Host "요일: $($config.days -join ', ') / PC 현지 시간: $($config.time)"
+  if ($config.closeTime) {
+    $closeDate=(Next-RunDate $config).AddDays(2)
+    Write-Host "마감: 등록 이틀 뒤 $($config.closeTime) (다음 예정 $($closeDate.ToString('yyyy-MM-dd')))"
+  } else { Write-Host '마감: 카카오톡 기본값' }
 }
 try {
   # An OS file lock prevents two concurrent processes from operating on the desktop.
@@ -114,8 +123,10 @@ try {
   }
   if ($Mode -eq 'Unschedule') {
     Clear-Proof $ApprovalPath
-    $task=Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    if ($task) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
+    foreach ($name in @($TaskName,"$TaskName-WakeTest")) {
+      $task=Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+      if ($task) { Unregister-ScheduledTask -TaskName $name -Confirm:$false }
+    }
     Write-Host '이 프로젝트의 예약을 해제했습니다.'
     exit
   }
@@ -176,6 +187,18 @@ try {
     Log 'Windows 예약 작업 등록 완료'
     exit
   }
+  if ($Mode -eq 'WakeTest') {
+    $null=Read-Macro $cfg
+    $script=Join-Path $PSScriptRoot 'kakao-poll.ps1'
+    $at=(Get-Date).AddMinutes(4)
+    $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$script+'" -Mode DryRun -AfterWake') -WorkingDirectory $PSScriptRoot
+    $settings=New-ScheduledTaskSettingsSet -WakeToRun -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName "$TaskName-WakeTest" -Action $action -Trigger (New-ScheduledTaskTrigger -Once -At $at) -Settings $settings -Principal $principal -Force | Out-Null
+    Log "절전 해제 시험 예약: $($at.ToString('HH:mm:ss')) (등록 직전에서 중지)"
+    Write-Host '지금 PC를 절전 모드로 바꾸세요. 투표는 등록되지 않습니다.'
+    exit
+  }
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -AssemblyName System.Drawing
   Add-Type @"
@@ -194,6 +217,7 @@ public static class Native {
   [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X,Y; }
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
@@ -426,6 +450,135 @@ public static class Native {
     Assert-AutoFields $window
     Log '제목과 3개 선택지 실제 입력값 일치 확인'
   }
+  function Wake-Desktop {
+    # Keep the PC and display on while running, then let KakaoTalk reconnect.
+    [void][Native]::SetThreadExecutionState([uint32]2147483651)
+    [Native]::mouse_event(1,1,1,0,[UIntPtr]::Zero)
+    Log '화면 켜기 및 연결 대기 (40초)'
+    Start-Sleep -Seconds 40
+  }
+  function Wait-WinRt($operation,[type]$type) {
+    $method=[WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetGenericArguments().Count -eq 1 -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
+    $task=$method.MakeGenericMethod($type).Invoke($null,@($operation))
+    if (!$task.Wait(10000)) { throw '화면 글자 읽기 시간 초과' }
+    return $task.Result
+  }
+  function Get-OcrEngine {
+    if ($null -eq $script:OcrEngine) {
+      Add-Type -AssemblyName System.Runtime.WindowsRuntime
+      $null=[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+      $null=[Windows.Graphics.Imaging.BitmapDecoder,Windows.Foundation,ContentType=WindowsRuntime]
+      $null=[Windows.Graphics.Imaging.SoftwareBitmap,Windows.Foundation,ContentType=WindowsRuntime]
+      $null=[Windows.Globalization.Language,Windows.Foundation,ContentType=WindowsRuntime]
+      $script:OcrEngine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage(([Windows.Globalization.Language]::new('ko')))
+      if ($null -eq $script:OcrEngine) { throw 'Windows 한국어 글자 인식 기능이 없어 화면을 확인할 수 없습니다.' }
+    }
+    return $script:OcrEngine
+  }
+  function Read-ScreenText([int]$x,[int]$y,[int]$width,[int]$height,[int]$scale) {
+    $engine=Get-OcrEngine
+    $source=New-Object Drawing.Bitmap $width,$height
+    $large=New-Object Drawing.Bitmap ($width*$scale),($height*$scale)
+    $g1=[Drawing.Graphics]::FromImage($source)
+    $g2=[Drawing.Graphics]::FromImage($large)
+    $memory=New-Object IO.MemoryStream
+    try {
+      $g1.CopyFromScreen($x,$y,0,0,$source.Size)
+      $g2.InterpolationMode=[Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+      $g2.DrawImage($source,0,0,$large.Width,$large.Height)
+      $large.Save($memory,[Drawing.Imaging.ImageFormat]::Bmp)
+      $memory.Position=0
+      $stream=[IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($memory)
+      $decoder=Wait-WinRt ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+      $software=Wait-WinRt ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+      $result=Wait-WinRt ($engine.RecognizeAsync($software)) ([Windows.Media.Ocr.OcrResult])
+      return ([string]$result.Text -replace '\s','')
+    } finally { $g1.Dispose(); $g2.Dispose(); $source.Dispose(); $large.Dispose(); $memory.Dispose() }
+  }
+  function Test-ScreenText([int]$x,[int]$y,[int]$width,[int]$height,[scriptblock]$match) {
+    $script:LastText=''
+    foreach ($scale in 3,4,2,5) {
+      $script:LastText=Read-ScreenText $x $y $width $height $scale
+      if (& $match $script:LastText) { return $true }
+    }
+    return $false
+  }
+  function Find-Popup($window,[int]$x,[int]$y) {
+    # The popup must be a different KakaoTalk window directly under the point.
+    $point=New-Object Native+POINT
+    $point.X=$x; $point.Y=$y
+    [uint32]$targetProcess=0
+    [void][Native]::GetWindowThreadProcessId($window.handle,[ref]$targetProcess)
+    $until=(Get-Date).AddSeconds(2)
+    do {
+      $under=[Native]::WindowFromPoint($point)
+      if ($under -ne [IntPtr]::Zero) {
+        $root=[Native]::GetAncestor($under,2)
+        [uint32]$actualProcess=0
+        [void][Native]::GetWindowThreadProcessId($root,[ref]$actualProcess)
+        if ($root -ne $window.handle -and $actualProcess -eq $targetProcess) { return $root }
+      }
+      Start-Sleep -Milliseconds 100
+    } while ((Get-Date) -lt $until)
+    throw '카카오톡 목록이 예상 위치에 열리지 않았습니다. 채팅창을 화면 위쪽으로 옮긴 뒤 다시 실행하세요.'
+  }
+  function Click-Popup($popup,[int]$x,[int]$y) {
+    $point=New-Object Native+POINT
+    $point.X=$x; $point.Y=$y
+    [void][Native]::SetCursorPos($x,$y)
+    Start-Sleep -Milliseconds 150
+    if ([Native]::GetAncestor([Native]::WindowFromPoint($point),2) -ne $popup) { throw '선택할 항목이 목록 위에 있지 않습니다.' }
+    [Native]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+    [Native]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 450
+  }
+  function Assert-Deadline($window) {
+    if (!$cfg.closeTime) { return }
+    if ([Native]::GetForegroundWindow() -ne $window.handle) { throw '투표 작성창이 활성 상태가 아닙니다.' }
+    $area=Visible-Bounds $window 370 600
+    $check=Read-Pixel ($area.left+48) ($area.top+398)
+    if ($check.R -lt 200 -or $check.G -lt 160 -or $check.B -gt 110) { throw '종료시간 설정이 켜져 있지 않습니다.' }
+    $time=[DateTime]::ParseExact([string]$cfg.closeTime,'HH:mm',[Globalization.CultureInfo]::InvariantCulture)
+    $hour12=$time.Hour % 12
+    $half=if ($time.Hour -ge 12) { '오후' } else { '오전' }
+    $expectedTime="$hour12$($time.ToString('mm'))"
+    $expectedDate=(Get-Date).AddDays(2).ToString('yyyyMMdd')
+    if (!(Test-ScreenText ($area.left+39) ($area.top+427) 186 28 { param($t) ($t -replace '[Oo]','0' -replace '\D','') -ceq $expectedDate })) { throw "마감 날짜 확인 실패 (읽은 값: $($script:LastText))" }
+    if (!(Test-ScreenText ($area.left+235) ($area.top+427) 96 28 { param($t) $t.Contains($half) -and ($t -replace '[Oo]','0' -replace '\D','') -ceq $expectedTime })) { throw "마감 시각 확인 실패 (읽은 값: $($script:LastText))" }
+  }
+  function Set-Deadline($window) {
+    if (!$cfg.closeTime) { return }
+    Activate-UIWindow $window
+    $area=Visible-Bounds $window 370 600
+    $x=$area.left+185; $y=$area.top+300
+    [void][Native]::SetCursorPos($x,$y)
+    Start-Sleep -Milliseconds 150
+    foreach ($i in 1..15) {
+      Assert-ClickTarget $window $x $y
+      [Native]::mouse_event(0x0800,0,0,[uint32]4294967176,[UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 40
+    }
+    Start-Sleep -Milliseconds 500
+    $check=Read-Pixel ($area.left+48) ($area.top+398)
+    if ($check.R -lt 200 -or $check.G -lt 160 -or $check.B -gt 110) { throw '종료시간 설정을 화면에서 찾지 못했습니다.' }
+    $time=[DateTime]::ParseExact([string]$cfg.closeTime,'HH:mm',[Globalization.CultureInfo]::InvariantCulture)
+    $picks=@(
+      @{open=255;item=270;index=[int]($time.Hour -ge 12)},
+      @{open=285;item=293;index=($time.Hour % 12)-1},
+      @{open=304;item=313;index=[int]($time.Minute/5)}
+    )
+    foreach ($pick in $picks) {
+      Activate-UIWindow $window
+      Click-At ($area.left+$pick.open) ($area.top+440) $window
+      $popup=Find-Popup $window ($area.left+$pick.item) ($area.top+463)
+      Click-Popup $popup ($area.left+$pick.item) ($area.top+463+24*$pick.index)
+    }
+    Activate-UIWindow $window
+    [void][Native]::SetCursorPos($x,$y)
+    Start-Sleep -Milliseconds 300
+    Assert-Deadline $window
+    Log "마감 확인: $((Get-Date).AddDays(2).ToString('yyyy-MM-dd')) $($cfg.closeTime)"
+  }
   function Prepare-AutoPoll {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
@@ -447,10 +600,12 @@ public static class Native {
         Activate-UIWindow $chat
         $area=Visible-Bounds $chat 380 640
         Click-At ($area.right-21) ($area.top+58) $chat
-        if (!(Is-LightPixel ($area.right-12) ($area.top+330)) -or !(Is-LightPixel ($area.right-12) ($area.top+202))) {
-          throw '예상 일반 단톡방 더보기 메뉴가 확인되지 않았습니다.'
-        }
-        Popup-Click $chat ($area.right-145) ($area.top+203)
+        # The menu opens to the left or right depending on the chat window position.
+        $menu=Find-Popup $chat ($area.right-21) ($area.top+100)
+        $r=New-Object Native+RECT
+        if (![Native]::GetWindowRect($menu,[ref]$r)) { throw '메뉴 위치 읽기 실패' }
+        if (!(Test-ScreenText $r.Left ($area.top+188) ($r.Right-$r.Left) 25 { param($t) $t.Contains('게시판') })) { throw "톡게시판 메뉴를 찾지 못했습니다 (읽은 값: $($script:LastText))" }
+        Click-Popup $menu ([int](($r.Left+$r.Right)/2)) ($area.top+200)
         $board=Wait-UIWindow $cfg.room '102'
         Log '톡게시판 화면 확인'
       }
@@ -466,6 +621,7 @@ public static class Native {
       $board=$draft
       Fill-AutoFields $board
     }
+    Set-Deadline $board
     $area=Visible-Bounds $board 370 600
     $x=$area.left+227; $y=$area.bottom-40
     $button=Read-Pixel ($x-27) ($y-10)
@@ -538,7 +694,7 @@ public static class Native {
     if ((Proof-Key) -cne $expectedProof) { throw '시험 등록 승인 후 설정이 바뀌었습니다.' }
   }
   function Complete-Poll($w,[int]$x,[int]$y,[bool]$autoProfile) {
-      if ($autoProfile) { Assert-AutoFields $w }
+      if ($autoProfile) { Assert-AutoFields $w; Assert-Deadline $w }
       if ((Proof-Key) -cne $expectedProof) { throw '실행 중 설정 또는 보정이 변경되었습니다.' }
       if ($Mode -eq 'DryRun') {
         Save-Proof $ProofPath
@@ -562,6 +718,8 @@ public static class Native {
       }
       exit
   }
+  if ($cfg.closeTime -and $macro.version -ne 2) { throw '마감 시간은 자동 UI 프로필에서만 지원합니다.' }
+  if ($Mode -eq 'Run' -or $AfterWake) { Wake-Desktop }
   if ($macro.version -eq 2) {
     $prepared=Prepare-AutoPoll
     Complete-Poll $prepared.window $prepared.x $prepared.y $true
