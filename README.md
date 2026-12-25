@@ -29,7 +29,7 @@ Windows, PC 카카오톡 26.11.0.5380, 선택지 3개 기준.
 5. `03b-test-submit.cmd`로 테스트방에 한 번 등록하고, `03c-wake-test.cmd`로 절전 해제를 시험한다.
 6. 운영방 설정으로 바꾸고 2~4를 다시 한 뒤 `04-schedule.cmd` 실행
 
-해제는 `05-unschedule.cmd`, 상태는 `06-status.cmd`.
+자세한 순서는 `windows/사용법.txt`. 해제는 `05-unschedule.cmd`, 상태는 `06-status.cmd`.
 
 PC가 꺼져 있거나 화면이 잠겨 있으면 등록되지 않는다.
 카카오톡 버전이나 창 크기가 다르거나, 열린 방 이름이 설정과 다르면 누르지 않고 멈춘다.
