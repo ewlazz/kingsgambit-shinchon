@@ -18,7 +18,7 @@ with sync_playwright() as pw:
     page.on('console',lambda msg:errors.append(msg.text) if msg.type=='error' else None)
     page.on('dialog',lambda dialog:dialog.accept())
     page.goto(url)
-    check(page.title()=='동아리 관리' and page.locator('#compare').is_visible(),'initial dashboard')
+    check(page.title()=='킹즈갬빗 신촌지부' and page.locator('#compare').is_visible(),'initial dashboard')
     page.locator('[data-page=roster]').click()
     page.locator('#newName').fill('가람')
     page.locator('#newNote').fill('기수 1')
