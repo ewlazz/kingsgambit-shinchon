@@ -750,6 +750,8 @@ public static class Native {
     if ($null -eq $edit) { throw "카카오톡 채팅 검색칸을 찾지 못했습니다 ($reason)." }
     Click-At $edit.x $edit.y $main
     if ([Native]::GetForegroundWindow() -ne $main.handle -or [Native]::FocusOf($main.handle) -ne $edit.handle) { throw '검색칸에 입력할 수 없습니다.' }
+    # Clear a leftover search first; the same text again does not start a new search.
+    if ([Native]::ReadEdit($edit.handle)) { [Native]::WriteEdit($edit.handle,''); Start-Sleep -Milliseconds 700 }
     # Select through a window message: Ctrl+A is KakaoTalk's add-friend shortcut.
     [Native]::SelectAllText($edit.handle)
     Start-Sleep -Milliseconds 150
@@ -761,12 +763,28 @@ public static class Native {
     Start-Sleep -Milliseconds 1500
     if ([Native]::GetForegroundWindow() -ne $main.handle -or [Native]::FocusOf($main.handle) -ne $edit.handle) { throw '검색 중 활성 창이 변경되었습니다.' }
     [Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    $until=(Get-Date).AddSeconds(6)
-    do {
-      Start-Sleep -Milliseconds 250
-      $chat=UI-Window $room '1006'
-      if ($null -ne $chat) { Log '채팅방 이름 일치 확인'; return $chat }
-    } while ((Get-Date) -lt $until)
+    foreach ($step in 1..2) {
+      $until=(Get-Date).AddSeconds(4)
+      do {
+        Start-Sleep -Milliseconds 250
+        $chat=UI-Window $room '1006'
+        if ($null -ne $chat) { Log '채팅방 이름 일치 확인'; return $chat }
+      } while ((Get-Date) -lt $until)
+      if ($step -eq 1) {
+        # Enter does nothing when no result is highlighted. Open the first result; its window title is still checked.
+        Log '첫 번째 검색 결과 더블클릭'
+        Activate-UIWindow $main
+        $x=$main.left+220; $y=$main.top+168
+        [void][Native]::SetCursorPos($x,$y)
+        Start-Sleep -Milliseconds 200
+        Assert-ClickTarget $main $x $y
+        foreach ($click in 1..2) {
+          [Native]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+          [Native]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+          Start-Sleep -Milliseconds 80
+        }
+      }
+    }
     throw '정한 이름과 정확히 같은 채팅방이 열리지 않았습니다. 단톡방 이름을 확인하세요.'
   }
   function Prepare-AutoPoll {
