@@ -239,6 +239,23 @@ public static class Native {
   private delegate bool EnumWindowsProc(IntPtr hwnd,IntPtr lParam);
   [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback,IntPtr lParam);
   [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent,EnumWindowsProc callback,IntPtr lParam);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd,StringBuilder s,int n);
+  [StructLayout(LayoutKind.Sequential)] private struct GUITHREADINFO { public int cbSize,flags; public IntPtr hwndActive,hwndFocus,hwndCapture,hwndMenuOwner,hwndMoveSize,hwndCaret; public RECT rcCaret; }
+  [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread,ref GUITHREADINFO info);
+  public static string ClassOf(IntPtr hwnd) { var b=new StringBuilder(256); GetClassName(hwnd,b,b.Capacity); return b.ToString(); }
+  public static IntPtr FocusOf(IntPtr hwnd) {
+    uint pid; var info=new GUITHREADINFO(); info.cbSize=Marshal.SizeOf(typeof(GUITHREADINFO));
+    return GetGUIThreadInfo(GetWindowThreadProcessId(hwnd,out pid),ref info) ? info.hwndFocus : IntPtr.Zero;
+  }
+  public static IntPtr[] VisibleEdits(IntPtr parent) {
+    var matches=new System.Collections.Generic.List<IntPtr>();
+    EnumChildWindows(parent,delegate(IntPtr hwnd,IntPtr state) {
+      if (IsWindowVisible(hwnd) && ClassOf(hwnd).IndexOf("edit",StringComparison.OrdinalIgnoreCase)>=0) matches.Add(hwnd);
+      return true;
+    },IntPtr.Zero);
+    return matches.ToArray();
+  }
   public static IntPtr[] VisibleByTitle(string title) {
     var matches=new System.Collections.Generic.List<IntPtr>();
     EnumWindows(delegate(IntPtr hwnd,IntPtr state) {
@@ -605,47 +622,58 @@ public static class Native {
     if ($found.Count -eq 1) { return $found[0] }
   }
   function Search-Box($main) {
-    $root=[Windows.Automation.AutomationElement]::FromHandle($main.handle)
-    $condition=New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
-    foreach ($edit in $root.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)) {
-      $box=$edit.Current.BoundingRectangle
-      if ($edit.Current.NativeWindowHandle -ne 0 -and !$edit.Current.IsOffscreen -and $box.Width -gt 40 -and $box.Top -ge ($main.top+80) -and $box.Bottom -le ($main.top+135)) { return $edit }
-    }
+    # Returns the visible native search edit near the top of the main window, waiting briefly for it to appear.
+    $until=(Get-Date).AddSeconds(2)
+    do {
+      $script:EditInfo=@()
+      foreach ($handle in [Native]::VisibleEdits($main.handle)) {
+        $r=New-Object Native+RECT
+        if (![Native]::GetWindowRect($handle,[ref]$r)) { continue }
+        $x=$r.Left-$main.left; $y=$r.Top-$main.top; $w=$r.Right-$r.Left; $h=$r.Bottom-$r.Top
+        $script:EditInfo+=@("$([Native]::ClassOf($handle)):$x,$y,$w,$h")
+        if ($w -gt 40 -and $h -gt 8 -and $x -ge 60 -and $y -ge 70 -and ($y+$h) -le 145) {
+          return [pscustomobject]@{handle=$handle;x=[int](($r.Left+$r.Right)/2);y=[int](($r.Top+$r.Bottom)/2)}
+        }
+      }
+      Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $until)
   }
   function Open-Room([string]$room) {
     Log '채팅방 창이 없어 이름으로 검색'
+    $fresh=!(Get-Process -Name KakaoTalk -ErrorAction SilentlyContinue)
     if ($null -eq (Main-Window)) { Start-Kakao }
-    # Right after a fresh start the login screen is shown until auto login finishes, so keep trying.
-    $main=$null; $edit=$null
-    $until=(Get-Date).AddSeconds(60)
-    do {
-      $main=Main-Window
-      if ($null -ne $main) {
-        try {
-          Activate-UIWindow $main
-          $main=Window-Info $main.handle
-          # Chat tab first, so the search covers chat rooms and not friends.
-          Click-At ($main.left+32) ($main.top+118) $main
+    # After a fresh start the login screen is shown until auto login finishes, so allow a few spaced tries.
+    $tries=if ($fresh -or $AfterWake -or $Mode -eq 'Run') { 6 } else { 2 }
+    $main=$null; $edit=$null; $reason=''
+    foreach ($try in 1..$tries) {
+      $until=(Get-Date).AddSeconds(15)
+      do { $main=Main-Window; if ($null -eq $main) { Start-Sleep -Milliseconds 500 } } while ($null -eq $main -and (Get-Date) -lt $until)
+      if ($null -eq $main) { $reason='메인 창 없음'; continue }
+      try {
+        Activate-UIWindow $main
+        $main=Window-Info $main.handle
+        # Chat tab first, so the search covers chat rooms and not friends.
+        Click-At ($main.left+32) ($main.top+118) $main
+        $edit=Search-Box $main
+        if ($null -eq $edit) {
+          Click-At ($main.left+$main.width-112) ($main.top+57) $main
           $edit=Search-Box $main
-          if ($null -eq $edit) {
-            Click-At ($main.left+$main.width-112) ($main.top+57) $main
-            $edit=Search-Box $main
-          }
-        } catch { $edit=$null }
-      }
-      if ($null -eq $edit) { Start-Sleep -Seconds 2 }
-    } while ($null -eq $edit -and (Get-Date) -lt $until)
-    if ($null -eq $edit) { throw '카카오톡 채팅 검색칸을 찾지 못했습니다. 로그인 상태를 확인하세요.' }
-    $handle=[IntPtr]$edit.Current.NativeWindowHandle
-    $box=$edit.Current.BoundingRectangle
-    Click-At ([int]($box.Left+$box.Width/2)) ([int]($box.Top+$box.Height/2)) $main
-    $focused={ [Native]::GetForegroundWindow() -eq $main.handle -and [IntPtr][Windows.Automation.AutomationElement]::FocusedElement.Current.NativeWindowHandle -eq $handle }
-    if (!(& $focused)) { throw '검색칸에 입력할 수 없습니다.' }
+        }
+        $reason="창 $($main.width)x$($main.height), 입력칸 [$($script:EditInfo -join ' / ')]"
+      } catch { $reason=$_.Exception.Message; $edit=$null }
+      if ($null -ne $edit) { break }
+      if ($try -lt $tries) { Start-Sleep -Seconds 8 }
+    }
+    if ($null -eq $edit) { throw "카카오톡 채팅 검색칸을 찾지 못했습니다 ($reason)." }
+    Click-At $edit.x $edit.y $main
+    if ([Native]::GetForegroundWindow() -ne $main.handle -or [Native]::FocusOf($main.handle) -ne $edit.handle) { throw '검색칸에 입력할 수 없습니다.' }
     [Windows.Forms.SendKeys]::SendWait('^a')
     Paste-Text $room
-    if ([Native]::ReadEdit($handle) -cne $room) { throw '검색칸에 입력한 이름이 다릅니다.' }
+    $typed=[Native]::ReadEdit($edit.handle)
+    if ($typed -cne $room) { throw '검색칸에 입력한 이름이 다릅니다.' }
+    Log '검색칸에 방 이름 입력'
     Start-Sleep -Milliseconds 1500
-    if (!(& $focused)) { throw '검색 중 활성 창이 변경되었습니다.' }
+    if ([Native]::GetForegroundWindow() -ne $main.handle -or [Native]::FocusOf($main.handle) -ne $edit.handle) { throw '검색 중 활성 창이 변경되었습니다.' }
     [Windows.Forms.SendKeys]::SendWait('{ENTER}')
     $until=(Get-Date).AddSeconds(6)
     do {
