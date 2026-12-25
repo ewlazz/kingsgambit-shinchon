@@ -19,6 +19,8 @@
 - `명단 링크 복사`로 만든 주소를 열면 같은 명단이 등록된다. 이름이 들어 있으니 운영진에게만 보낸다.
 - 백업·CSV 파일은 이름이 들어 있으므로 커밋하지 않는다.
 
+https://ewlazz.github.io/kingsgambit-shinchon/#compare
+
 ## 투표 도구
 
 Windows, PC 카카오톡 26.11.0.5380, 선택지 3개 기준.
