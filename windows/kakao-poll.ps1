@@ -218,6 +218,7 @@ public static class Native {
   [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X,Y; }
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
@@ -381,6 +382,13 @@ public static class Native {
     if ([Native]::GetForegroundWindow() -ne $window.handle) {
       [void][Native]::ShowWindowAsync($window.handle,9)
       [void][Native]::SetForegroundWindow($window.handle)
+      Start-Sleep -Milliseconds 350
+    }
+    if ([Native]::GetForegroundWindow() -ne $window.handle) {
+      # A scheduled process may need a key event before Windows lets it change the active window.
+      [Native]::keybd_event(18,0,0,[UIntPtr]::Zero)
+      [void][Native]::SetForegroundWindow($window.handle)
+      [Native]::keybd_event(18,0,2,[UIntPtr]::Zero)
       Start-Sleep -Milliseconds 350
     }
     if ([Native]::GetForegroundWindow() -ne $window.handle) { throw '대상 카카오톡 창을 활성화하지 못했습니다.' }
@@ -579,11 +587,71 @@ public static class Native {
     Assert-Deadline $window
     Log "마감 확인: $((Get-Date).AddDays(2).ToString('yyyy-MM-dd')) $($cfg.closeTime)"
   }
+  function Main-Window {
+    $found=@()
+    foreach ($candidate in [Native]::VisibleByTitle('카카오톡')) {
+      try { $found+=@(Window-Info $candidate) } catch { continue }
+    }
+    if ($found.Count -gt 1) { throw '카카오톡 메인 창을 하나로 확인하지 못했습니다.' }
+    if ($found.Count -eq 1) { return $found[0] }
+  }
+  function Show-MainWindow {
+    $running=Get-Process -Name KakaoTalk -ErrorAction SilentlyContinue | Select-Object -First 1
+    $exe=if ($running) { $running.Path } else { @("$env:ProgramFiles\Kakao\KakaoTalk\KakaoTalk.exe","${env:ProgramFiles(x86)}\Kakao\KakaoTalk\KakaoTalk.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1 }
+    if (!$exe) { throw '카카오톡 실행 파일을 찾지 못했습니다.' }
+    $main=Main-Window
+    if ($null -eq $main) {
+      Start-Process -FilePath $exe
+      $until=(Get-Date).AddSeconds(20)
+      do { Start-Sleep -Milliseconds 300; $main=Main-Window } while ($null -eq $main -and (Get-Date) -lt $until)
+    }
+    if ($null -eq $main) { throw '카카오톡 메인 창을 열지 못했습니다. 로그인 상태를 확인하세요.' }
+    Activate-UIWindow $main
+    return (Window-Info $main.handle)
+  }
+  function Search-Box($main) {
+    $root=[Windows.Automation.AutomationElement]::FromHandle($main.handle)
+    $condition=New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
+    foreach ($edit in $root.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)) {
+      $box=$edit.Current.BoundingRectangle
+      if ($edit.Current.NativeWindowHandle -ne 0 -and !$edit.Current.IsOffscreen -and $box.Width -gt 40 -and $box.Top -ge ($main.top+80) -and $box.Bottom -le ($main.top+135)) { return $edit }
+    }
+  }
+  function Open-Room([string]$room) {
+    Log '채팅방 창이 없어 이름으로 검색'
+    $main=Show-MainWindow
+    # Chat tab first, so the search covers chat rooms and not friends.
+    Click-At ($main.left+32) ($main.top+118) $main
+    $edit=Search-Box $main
+    if ($null -eq $edit) {
+      Click-At ($main.left+$main.width-112) ($main.top+57) $main
+      $edit=Search-Box $main
+    }
+    if ($null -eq $edit) { throw '카카오톡 채팅 검색칸을 찾지 못했습니다.' }
+    $handle=[IntPtr]$edit.Current.NativeWindowHandle
+    $box=$edit.Current.BoundingRectangle
+    Click-At ([int]($box.Left+$box.Width/2)) ([int]($box.Top+$box.Height/2)) $main
+    $focused={ [Native]::GetForegroundWindow() -eq $main.handle -and [IntPtr][Windows.Automation.AutomationElement]::FocusedElement.Current.NativeWindowHandle -eq $handle }
+    if (!(& $focused)) { throw '검색칸에 입력할 수 없습니다.' }
+    [Windows.Forms.SendKeys]::SendWait('^a')
+    Paste-Text $room
+    if ([Native]::ReadEdit($handle) -cne $room) { throw '검색칸에 입력한 이름이 다릅니다.' }
+    Start-Sleep -Milliseconds 1500
+    if (!(& $focused)) { throw '검색 중 활성 창이 변경되었습니다.' }
+    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    $until=(Get-Date).AddSeconds(6)
+    do {
+      Start-Sleep -Milliseconds 250
+      $chat=UI-Window $room '1006'
+      if ($null -ne $chat) { Log '채팅방 이름 일치 확인'; return $chat }
+    } while ((Get-Date) -lt $until)
+    throw '정한 이름과 정확히 같은 채팅방이 열리지 않았습니다. 단톡방 이름을 확인하세요.'
+  }
   function Prepare-AutoPoll {
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $chat=UI-Window $cfg.room '1006'
-    if ($null -eq $chat) { throw '정확한 대상 채팅창을 먼저 열어 두세요.' }
+    if ($null -eq $chat) { $chat=Open-Room $cfg.room }
     Log '대상 일반 대화창 확인'
     $proc=Get-Process -Name KakaoTalk -ErrorAction Stop | Select-Object -First 1
     if ($proc.MainModule.FileVersionInfo.FileVersion -ne '26.11.0.5380') { throw '카카오톡 버전이 자동 UI 프로필 검증 대상과 다릅니다.' }
