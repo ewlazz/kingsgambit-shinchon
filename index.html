@@ -91,14 +91,14 @@ dialog{border:1px solid var(--line);border-radius:12px;width:min(420px,90vw);pad
 <header><div><h1>2차 투표 비교</h1></div><div class="toolbar"><button class="btn primary" id="exportResults"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/></svg>결과 CSV</button></div></header>
 <div class="summary"><div><span>전체 멤버</span><strong id="statAll">0</strong></div><div><span>유지</span><strong id="statKeep">0</strong></div><div><span>추가 후보</span><strong id="statAdd">0</strong></div><div><span>제외 후보</span><strong id="statExclude">0</strong></div></div>
 <div class="compare-grid">
-<div class="panel panel-pad paste-panel"><div><h2>투표 참여자 명단</h2></div><textarea id="voterText" aria-label="투표 참여자 이름" placeholder="김하늘&#10;이서준&#10;박지민"></textarea><button class="btn" id="importVoters">텍스트 명단 가져오기</button><input type="file" id="voterFile" accept=".txt,text/plain" hidden><button class="btn primary" id="compareBtn">비교하기</button><div id="voterMeta" class="meta hidden"></div></div>
+<div class="panel panel-pad paste-panel"><div><h2>투표 참여자 명단</h2></div><textarea id="voterText" aria-label="투표 참여자 이름" placeholder="한 줄에 한 명"></textarea><button class="btn" id="importVoters">텍스트 명단 가져오기</button><input type="file" id="voterFile" accept=".txt,text/plain" hidden><button class="btn primary" id="compareBtn">비교하기</button><div id="voterMeta" class="meta hidden"></div></div>
 <div class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>이름</th><th>판정</th><th>처리</th></tr></thead><tbody id="compareBody"></tbody></table><div id="compareEmpty" class="empty"><strong>비교 결과 없음</strong><button class="btn" id="demoBtn">예시 보기</button></div></div><div class="table-footer" id="compareFooter"><span class="meta" id="decisionMeta"></span><button id="applyBtn" class="btn" disabled>전체 멤버에 적용</button><button id="saveResult" class="btn primary" disabled>결과 저장</button></div></div>
 </div>
 <div class="panel panel-pad section-gap"><h3>저장된 비교 결과</h3><p id="savedResultInfo"></p><div class="toolbar section-gap"><button id="exportSaved" class="btn" disabled>최근 결과 CSV</button></div><details id="savedResultDetails" class="section-gap hidden"><summary>저장된 분류 목록 보기</summary><div class="table-wrap section-gap"><table><thead><tr><th>이름</th><th>자동 판정</th><th>최종 처리</th></tr></thead><tbody id="savedResultBody"></tbody></table></div></details></div>
 </section>
 <section id="roster" class="page">
-<header><div><h1>전체 멤버</h1></div><div class="toolbar"><button class="btn danger hidden" id="removeDemo">예시 명단 지우기</button><button class="btn" id="backupBtn">JSON 백업</button><button class="btn" id="restoreBtn">백업 가져오기</button><button class="btn primary" id="exportRoster">명단 CSV</button><input type="file" id="restoreFile" accept=".json,application/json" hidden></div></header>
-<div class="roster-layout"><div class="panel panel-pad"><h2>멤버 추가</h2><div class="field"><label for="newName">이름</label><input type="text" id="newName" placeholder="이름 또는 고유 식별자"></div><div class="field"><label for="newNote">메모 (선택)</label><input type="text" id="newNote" placeholder="학번, 기수 등 필요한 정보"></div><button id="addMember" class="btn primary">추가</button><div class="section-gap"><h2>여러 명 추가</h2><textarea id="bulkNames" aria-label="여러 멤버 이름" placeholder="김하늘&#10;이서준"></textarea><button id="bulkAdd" class="btn primary" style="margin-top:10px">명단 가져오기</button></div></div>
+<header><div><h1>전체 멤버</h1></div><div class="toolbar"><button class="btn danger hidden" id="removeDemo">예시 명단 지우기</button><button class="btn" id="linkBtn">명단 링크 복사</button><button class="btn" id="backupBtn">JSON 백업</button><button class="btn" id="restoreBtn">백업 가져오기</button><button class="btn primary" id="exportRoster">명단 CSV</button><input type="file" id="restoreFile" accept=".json,application/json" hidden></div></header>
+<div class="roster-layout"><div class="panel panel-pad"><h2>멤버 추가</h2><div class="field"><label for="newName">이름</label><input type="text" id="newName" placeholder="이름 또는 고유 식별자"></div><div class="field"><label for="newNote">메모 (선택)</label><input type="text" id="newNote" placeholder="학번, 기수 등 필요한 정보"></div><button id="addMember" class="btn primary">추가</button><div class="section-gap"><h2>여러 명 추가</h2><textarea id="bulkNames" aria-label="여러 멤버 이름" placeholder="한 줄에 한 명"></textarea><button id="bulkAdd" class="btn primary" style="margin-top:10px">명단 가져오기</button></div></div>
 <div class="panel table-panel"><div class="searchbar"><div><h2>등록된 멤버 <span id="rosterCount">0</span>명</h2></div><input type="search" id="search" aria-label="멤버 검색" placeholder="이름·메모 검색"></div><div class="table-wrap"><table><thead><tr><th>이름</th><th>메모</th><th style="text-align:right">편집</th></tr></thead><tbody id="rosterBody"></tbody></table><div class="empty" id="rosterEmpty"><strong>등록된 멤버 없음</strong></div></div></div></div>
 </section>
 <section id="automation" class="page">
@@ -173,7 +173,7 @@ function save(){
 function invalidate(){state.compared=false;state.decisions={}}
 function showPage(page){document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active',el.id===page));document.querySelectorAll('.nav button').forEach(el=>el.classList.toggle('active',el.dataset.page===page));location.hash=page;window.scrollTo(0,0)}
 document.querySelectorAll('.nav button').forEach(el=>el.addEventListener('click',()=>showPage(el.dataset.page)));
-window.addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(['roster','compare','automation'].includes(id))showPage(id)});
+window.addEventListener('hashchange',()=>{if(openRosterLink())return;const id=location.hash.slice(1);if(['roster','compare','automation'].includes(id))showPage(id)});
 const rows=()=>{const voters=unique(names(state.votersText));const voted=new Set(voters);const existing=new Set(state.members.map(m=>key(m.name)));return [...state.members.filter(m=>voted.has(key(m.name))).map(m=>({name:m.name,type:'keep',existing:true})),...voters.filter(n=>!existing.has(n)).map(n=>({name:n,type:'add',existing:false})),...state.members.filter(m=>!voted.has(key(m.name))).map(m=>({name:m.name,type:'exclude',existing:true}))]};
 const label={keep:'유지',add:'추가 후보',exclude:'제외 후보'};
 const choices=r=>r.existing?[['keep','유지'],['exclude','제외']]:[['add','추가'],['ignore','보류']];
@@ -222,7 +222,7 @@ function renderRoster(){
  $('rosterBody').querySelectorAll('[data-edit]').forEach(el=>el.onclick=()=>{const m=state.members.find(x=>x.id===el.dataset.edit);editingId=m.id;$('editName').value=m.name;$('editNote').value=m.note;$('editDialog').showModal()});
  $('rosterBody').querySelectorAll('[data-delete]').forEach(el=>el.onclick=()=>{const m=state.members.find(x=>x.id===el.dataset.delete);if(confirm(m.name+' 멤버를 전체 명단에서 삭제할까요?')){state.members=state.members.filter(x=>x.id!==m.id);invalidate();save();renderAll();toast('삭제했습니다.')}});
 }
-function renderAll(){renderRoster();renderCompare()}
+function renderAll(){const sample=state.members.slice(0,2).map(m=>m.name).join('\n')||'한 줄에 한 명';$('voterText').placeholder=sample;$('bulkNames').placeholder=sample;renderRoster();renderCompare()}
 function addMember(){const name=key($('newName').value);if(!name){toast('이름을 입력하세요.');return}if(state.members.some(m=>m.name===name)){toast('이미 등록된 이름입니다. 동명이인은 별도 식별자를 사용하세요.');return}state.members.push(makeMember(name,$('newNote').value));$('newName').value='';$('newNote').value='';invalidate();save();renderAll();toast('멤버를 추가했습니다.')}
 $('addMember').onclick=addMember;$('newName').addEventListener('keydown',e=>{if(e.key==='Enter')addMember()});
 $('bulkAdd').onclick=()=>{const registered=new Set(state.members.map(m=>m.name));const list=unique(names($('bulkNames').value));const added=list.filter(n=>!registered.has(n));if(!added.length){toast('추가할 새 이름이 없습니다.');return}state.members.push(...added.map(n=>makeMember(n)));$('bulkNames').value='';invalidate();save();renderAll();toast(added.length+'명을 추가했습니다. 중복 '+(list.length-added.length)+'명 제외.')};
@@ -258,6 +258,35 @@ $('exportResults').onclick=()=>download('2차_투표_비교.csv',csv([['이름',
 $('exportRoster').onclick=()=>download('동아리_전체_멤버.csv',csv([['이름','메모'],...state.members.map(m=>[m.name,m.note])]),'text/csv;charset=utf-8');
 $('removeDemo').onclick=()=>{if(!confirm('메모가 예시인 가상 멤버만 삭제하고 투표 참여자 입력을 비울까요?'))return;state.members=state.members.filter(m=>m.note!=='예시');state.votersText='';$('voterText').value='';invalidate();save();renderAll();toast('예시 명단을 지웠습니다.')};
 $('backupBtn').onclick=()=>download('club-backup.json',JSON.stringify(state,null,2),'application/json');
+// The roster travels in the part of the address after '#', which browsers never send to the server.
+function encodeRoster(members){
+ const bytes=new TextEncoder().encode(members.map(m=>[m.name,m.note].map(v=>v.replace(/[\t\r\n]/g,' ')).join('\t')).join('\n'));
+ return btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function decodeRoster(text){
+ const raw=atob(text.replace(/-/g,'+').replace(/_/g,'/'));
+ const lines=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(raw,c=>c.charCodeAt(0))).split('\n');
+ const seen=new Set();
+ return lines.map(l=>l.split('\t')).filter(([n])=>key(n)&&!seen.has(key(n))&&seen.add(key(n))).map(([n,note])=>makeMember(n,note||''));
+}
+$('linkBtn').onclick=async()=>{
+ if(!state.members.length){toast('등록된 멤버가 없습니다.');return}
+ const link=location.origin+location.pathname+'#m='+encodeRoster(state.members);
+ try{await navigator.clipboard.writeText(link);toast('명단 링크를 복사했습니다. 이름이 들어 있으니 운영진에게만 보내세요.')}catch(e){prompt('명단 링크',link)}
+};
+function openRosterLink(){
+ if(!location.hash.startsWith('#m='))return false;
+ let incoming=null;
+ try{incoming=decodeRoster(location.hash.slice(3))}catch(e){}
+ history.replaceState(null,'',location.pathname+'#roster');
+ showPage('roster');
+ if(!incoming||!incoming.length){toast('명단 링크가 올바르지 않습니다.');return true}
+ const same=(a,b)=>a.length===b.length&&a.every((m,i)=>m.name===b[i].name&&m.note===b[i].note);
+ if(same(state.members,incoming))return true;
+ if(state.members.length&&!confirm('이 기기의 명단 '+state.members.length+'명을 링크의 명단 '+incoming.length+'명으로 바꿀까요?'))return true;
+ state.members=incoming;invalidate();save();renderAll();toast(incoming.length+'명을 등록했습니다.');
+ return true;
+}
 $('restoreBtn').onclick=()=>$('restoreFile').click();
 $('restoreFile').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;
@@ -306,6 +335,6 @@ function renderConfig(){$('room').value=state.config.room;$('pollTitle').value=s
 function updateConfig(){state.config={room:$('room').value.trim(),title:$('pollTitle').value.trim(),options:names($('options').value),days:[...$('days').querySelectorAll('input:checked')].map(x=>x.value),time:$('pollTime').value,closeTime:$('closeTime').value,timeZone:'Korea Standard Time'};renderTitlePreview();save()}
 for(const id of ['room','pollTitle','options','pollTime','closeTime'])$(id).addEventListener('input',updateConfig);
 $('exportConfig').onclick=()=>{updateConfig();const c=state.config;if(!c.room||!c.title||c.options.length<2||!c.days.length||!/^([01]\d|2[0-3]):[0-5]\d$/.test(c.time)){toast('단톡방 이름, 투표 제목, 선택지 2개 이상, 요일·시간을 입력하세요.');return}if(unique(c.options).length!==c.options.length){toast('중복 선택지를 확인하세요.');return}if(!validCloseTime(c.closeTime)){toast('마감은 1~10시, 5분 단위(00~45분)로 입력하세요.');return}const {closeTime,...rest}=c;download('poll-config.json',JSON.stringify(closeTime?c:rest,null,2),'application/json');toast('다운로드된 파일을 Windows 도구 폴더에 넣으세요.')};
-updateVoterMeta();renderConfig();renderAll();if(storageWarning)showStorageAlert(storageWarning);const startPage=location.hash.slice(1);if(['roster','compare','automation'].includes(startPage))showPage(startPage);
+updateVoterMeta();renderConfig();renderAll();if(storageWarning)showStorageAlert(storageWarning);if(!openRosterLink()){const startPage=location.hash.slice(1);if(['roster','compare','automation'].includes(startPage))showPage(startPage);}
 </script>
 </body></html>
