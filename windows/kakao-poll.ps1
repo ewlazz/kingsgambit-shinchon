@@ -424,7 +424,37 @@ public static class Native {
     } while ((Get-Date) -lt $until)
     throw "예상 카카오톡 화면을 찾지 못했습니다 (ID $id)."
   }
+  function Front-Name {
+    [uint32]$frontProcess=0
+    [void][Native]::GetWindowThreadProcessId([Native]::GetForegroundWindow(),[ref]$frontProcess)
+    return [string](Get-Process -Id $frontProcess -ErrorAction SilentlyContinue).ProcessName
+  }
+  function Close-ShellPanel {
+    # Start, search and notification panels stay open across sleep and block window switching. Esc goes only to them.
+    foreach ($try in 1..3) {
+      $name=Front-Name
+      if ($name -notin @('SearchHost','SearchApp','StartMenuExperienceHost','ShellExperienceHost')) { return }
+      if ($try -eq 1) { Log "열려 있는 Windows 패널 닫기 ($name)" }
+      [Native]::keybd_event(27,0,0,[UIntPtr]::Zero)
+      [Native]::keybd_event(27,0,2,[UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 700
+    }
+  }
+  function Click-TitleBar($window) {
+    # A real click on the empty title strip also dismisses panels and activates the window.
+    $r=New-Object Native+RECT
+    if (![Native]::GetWindowRect($window.handle,[ref]$r)) { return }
+    $point=New-Object Native+POINT
+    $point.X=$r.Left+120; $point.Y=$r.Top+10
+    if ([Native]::GetAncestor([Native]::WindowFromPoint($point),2) -ne $window.handle) { return }
+    [void][Native]::SetCursorPos($point.X,$point.Y)
+    Start-Sleep -Milliseconds 120
+    [Native]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+    [Native]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 500
+  }
   function Activate-UIWindow($window) {
+    if ([Native]::GetForegroundWindow() -ne $window.handle) { Close-ShellPanel }
     if ([Native]::GetForegroundWindow() -ne $window.handle) {
       [void][Native]::ShowWindowAsync($window.handle,9)
       [void][Native]::SetForegroundWindow($window.handle)
@@ -447,14 +477,12 @@ public static class Native {
       Start-Sleep -Milliseconds 400
       [Native]::ForceForeground($window.handle)
       Start-Sleep -Milliseconds 500
+      if ([Native]::GetForegroundWindow() -ne $window.handle) { Close-ShellPanel; Click-TitleBar $window }
     }
     $front=[Native]::GetForegroundWindow()
     if ($front -ne $window.handle) {
       if ([Native]::IsLocked()) { throw 'Windows 화면이 잠겨 있습니다.' }
-      [uint32]$frontProcess=0
-      [void][Native]::GetWindowThreadProcessId($front,[ref]$frontProcess)
-      $frontName=(Get-Process -Id $frontProcess -ErrorAction SilentlyContinue).ProcessName
-      throw "대상 카카오톡 창을 활성화하지 못했습니다 (앞에 있는 프로그램: $frontName)."
+      throw "대상 카카오톡 창을 활성화하지 못했습니다 (앞에 있는 프로그램: $(Front-Name))."
     }
   }
   function Visible-Bounds($window,[int]$width,[int]$height) {
@@ -539,6 +567,7 @@ public static class Native {
     Start-Sleep -Seconds 40
     if ([Native]::IsLocked()) { throw 'Windows 화면이 잠겨 있습니다. 로그인 옵션에서 다시 로그인 요구를 꺼 주세요.' }
     Log '화면 잠금 없음'
+    Close-ShellPanel
   }
   function Wait-WinRt($operation,[type]$type) {
     $method=[WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetGenericArguments().Count -eq 1 -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
