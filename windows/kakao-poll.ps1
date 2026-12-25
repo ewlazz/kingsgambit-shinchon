@@ -569,6 +569,13 @@ public static class Native {
     [Native]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
     Start-Sleep -Milliseconds 450
   }
+  function Test-DateText([string]$text,[datetime]$date) {
+    return (($text -replace '[Oo]','0') -match "$($date.Year)\D{1,2}0?$($date.Month)\D{1,2}0?$($date.Day)(?!\d)")
+  }
+  function Test-TimeText([string]$text,[datetime]$time) {
+    $own,$other=if ($time.Hour -ge 12) { '[후훅추휴호]','[전진천젼]' } else { '[전진천젼]','[후훅추휴호]' }
+    return ($text -match $own -and $text -notmatch $other -and ($text -replace '[Oo]','0') -match "(?<!\d)0?$($time.Hour % 12)\D{0,2}$($time.ToString('mm'))(?!\d)")
+  }
   function Assert-Deadline($window) {
     if (!$cfg.closeTime) { return }
     if ([Native]::GetForegroundWindow() -ne $window.handle) { throw '투표 작성창이 활성 상태가 아닙니다.' }
@@ -576,12 +583,9 @@ public static class Native {
     $check=Read-Pixel ($area.left+48) ($area.top+398)
     if ($check.R -lt 200 -or $check.G -lt 160 -or $check.B -gt 110) { throw '종료시간 설정이 켜져 있지 않습니다.' }
     $time=[DateTime]::ParseExact([string]$cfg.closeTime,'HH:mm',[Globalization.CultureInfo]::InvariantCulture)
-    $hour12=$time.Hour % 12
-    $half=if ($time.Hour -ge 12) { '오후' } else { '오전' }
-    $expectedTime="$hour12$($time.ToString('mm'))"
-    $expectedDate=(Get-Date).AddDays(2).ToString('yyyyMMdd')
-    if (!(Test-ScreenText ($area.left+39) ($area.top+427) 186 28 { param($t) ($t -replace '[Oo]','0' -replace '\D','') -ceq $expectedDate })) { throw "마감 날짜 확인 실패 (읽은 값: $($script:LastText))" }
-    if (!(Test-ScreenText ($area.left+235) ($area.top+427) 96 28 { param($t) $t.Contains($half) -and ($t -replace '[Oo]','0' -replace '\D','') -ceq $expectedTime })) { throw "마감 시각 확인 실패 (읽은 값: $($script:LastText))" }
+    $closeDate=(Get-Date).AddDays(2)
+    if (!(Test-ScreenText ($area.left+39) ($area.top+427) 186 28 { param($t) Test-DateText $t $closeDate })) { throw "마감 날짜 확인 실패 (읽은 값: $($script:LastText))" }
+    if (!(Test-ScreenText ($area.left+235) ($area.top+427) 96 28 { param($t) Test-TimeText $t $time })) { throw "마감 시각 확인 실패 (읽은 값: $($script:LastText))" }
   }
   function Set-Deadline($window) {
     if (!$cfg.closeTime) { return }
@@ -715,7 +719,8 @@ public static class Native {
         $menu=Find-Popup $chat ($area.right-21) ($area.top+100)
         $r=New-Object Native+RECT
         if (![Native]::GetWindowRect($menu,[ref]$r)) { throw '메뉴 위치 읽기 실패' }
-        if (!(Test-ScreenText $r.Left ($area.top+188) ($r.Right-$r.Left) 25 { param($t) $t.Contains('게시판') })) { throw "톡게시판 메뉴를 찾지 못했습니다 (읽은 값: $($script:LastText))" }
+        # Only this menu item ends in these two letters; the first ones are often misread.
+        if (!(Test-ScreenText $r.Left ($area.top+188) ($r.Right-$r.Left) 25 { param($t) $t.Contains('시판') })) { throw "톡게시판 메뉴를 찾지 못했습니다 (읽은 값: $($script:LastText))" }
         Click-Popup $menu ([int](($r.Left+$r.Right)/2)) ($area.top+200)
         $board=Wait-UIWindow $cfg.room '102'
         Log '톡게시판 화면 확인'
