@@ -190,7 +190,7 @@ try {
   if ($Mode -eq 'WakeTest') {
     $null=Read-Macro $cfg
     $script=Join-Path $PSScriptRoot 'kakao-poll.ps1'
-    $at=(Get-Date).AddMinutes(4)
+    $at=(Get-Date).AddMinutes(2)
     $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$script+'" -Mode DryRun -AfterWake') -WorkingDirectory $PSScriptRoot
     $settings=New-ScheduledTaskSettingsSet -WakeToRun -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
@@ -244,6 +244,32 @@ public static class Native {
   [StructLayout(LayoutKind.Sequential)] private struct GUITHREADINFO { public int cbSize,flags; public IntPtr hwndActive,hwndFocus,hwndCapture,hwndMenuOwner,hwndMoveSize,hwndCaret; public RECT rcCaret; }
   [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread,ref GUITHREADINFO info);
   [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
+  [DllImport("user32.dll",SetLastError=true)] private static extern IntPtr OpenInputDesktop(uint flags,bool inherit,uint access);
+  [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="GetUserObjectInformationW")] private static extern bool GetUserObjectInformation(IntPtr handle,int index,StringBuilder info,int length,out int needed);
+  [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from,uint to,bool attach);
+  [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
+  [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr hwnd,bool altTab);
+  public static bool IsLocked() {
+    // The input desktop is not readable, or is not "Default", while the lock or sign-in screen is shown.
+    IntPtr desktop=OpenInputDesktop(0,false,1);
+    if (desktop==IntPtr.Zero) return true;
+    try {
+      int needed; var name=new StringBuilder(256);
+      if (!GetUserObjectInformation(desktop,2,name,name.Capacity*2,out needed)) return true;
+      return !String.Equals(name.ToString(),"Default",StringComparison.OrdinalIgnoreCase);
+    } finally { CloseDesktop(desktop); }
+  }
+  public static void ForceForeground(IntPtr hwnd) {
+    uint pid; IntPtr current=GetForegroundWindow();
+    uint self=GetCurrentThreadId();
+    uint other=current==IntPtr.Zero ? 0 : GetWindowThreadProcessId(current,out pid);
+    bool attached=other!=0 && other!=self && AttachThreadInput(self,other,true);
+    try { BringWindowToTop(hwnd); SetForegroundWindow(hwnd); }
+    finally { if (attached) AttachThreadInput(self,other,false); }
+    if (GetForegroundWindow()!=hwnd) SwitchToThisWindow(hwnd,true);
+  }
   [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd,uint message,IntPtr wParam,IntPtr lParam);
   public static void SelectAllText(IntPtr hwnd) { SendMessage(hwnd,0x00B1,IntPtr.Zero,new IntPtr(-1)); }
   public static string ClassOf(IntPtr hwnd) { var b=new StringBuilder(256); GetClassName(hwnd,b,b.Capacity); return b.ToString(); }
@@ -404,14 +430,22 @@ public static class Native {
       [void][Native]::SetForegroundWindow($window.handle)
       Start-Sleep -Milliseconds 350
     }
-    if ([Native]::GetForegroundWindow() -ne $window.handle) {
+    foreach ($try in 1..3) {
+      if ([Native]::GetForegroundWindow() -eq $window.handle) { break }
       # A scheduled process may need a key event before Windows lets it change the active window.
       [Native]::keybd_event(18,0,0,[UIntPtr]::Zero)
-      [void][Native]::SetForegroundWindow($window.handle)
+      [Native]::ForceForeground($window.handle)
       [Native]::keybd_event(18,0,2,[UIntPtr]::Zero)
-      Start-Sleep -Milliseconds 350
+      Start-Sleep -Milliseconds 500
     }
-    if ([Native]::GetForegroundWindow() -ne $window.handle) { throw '대상 카카오톡 창을 활성화하지 못했습니다.' }
+    $front=[Native]::GetForegroundWindow()
+    if ($front -ne $window.handle) {
+      if ([Native]::IsLocked()) { throw 'Windows 화면이 잠겨 있습니다.' }
+      [uint32]$frontProcess=0
+      [void][Native]::GetWindowThreadProcessId($front,[ref]$frontProcess)
+      $frontName=(Get-Process -Id $frontProcess -ErrorAction SilentlyContinue).ProcessName
+      throw "대상 카카오톡 창을 활성화하지 못했습니다 (앞에 있는 프로그램: $frontName)."
+    }
   }
   function Visible-Bounds($window,[int]$width,[int]$height) {
     $r=New-Object Native+RECT
@@ -493,6 +527,8 @@ public static class Native {
     if (!(Get-Process -Name KakaoTalk -ErrorAction SilentlyContinue)) { Start-Kakao }
     Log '화면 켜기 및 연결 대기 (40초)'
     Start-Sleep -Seconds 40
+    if ([Native]::IsLocked()) { throw 'Windows 화면이 잠겨 있습니다. 로그인 옵션에서 다시 로그인 요구를 꺼 주세요.' }
+    Log '화면 잠금 없음'
   }
   function Wait-WinRt($operation,[type]$type) {
     $method=[WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetGenericArguments().Count -eq 1 -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
