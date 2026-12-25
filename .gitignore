@@ -1,0 +1,12 @@
+# 개인 설정과 실행 기록
+poll-config.json
+macro.json
+test-confirmed.json
+schedule-approved.txt
+dry-run-ok.txt
+*.log
+*.lock
+*.rdp
+club-backup*.json
+*.csv
+__pycache__/

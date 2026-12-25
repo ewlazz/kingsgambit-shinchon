@@ -1,0 +1,54 @@
+{
+  "properties": {
+    "definition": {
+      "contentVersion": "1.0.0.0",
+      "outputs": {},
+      "actions": {
+        "ControlVM": {
+          "inputs": {
+            "authentication": {
+              "audience": "https://management.azure.com/",
+              "type": "ManagedServiceIdentity"
+            },
+            "uri": "https://management.azure.com/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<RESOURCE_GROUP>/providers/Microsoft.Compute/virtualMachines/<VM_NAME>/deallocate?hibernate=true&api-version=2024-03-01",
+            "retryPolicy": {
+              "type": "none"
+            },
+            "method": "POST"
+          },
+          "type": "Http",
+          "runAfter": {}
+        }
+      },
+      "triggers": {
+        "Weekly": {
+          "recurrence": {
+            "timeZone": "Korea Standard Time",
+            "frequency": "Week",
+            "interval": 1,
+            "schedule": {
+              "weekDays": [
+                "Monday"
+              ],
+              "minutes": [
+                20
+              ],
+              "hours": [
+                11
+              ]
+            }
+          },
+          "type": "Recurrence"
+        }
+      },
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "parameters": {}
+    },
+    "parameters": {},
+    "state": "Disabled"
+  },
+  "location": "koreacentral",
+  "identity": {
+    "type": "SystemAssigned"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "Description": "Start, read state, and deallocate only the club poll VM.",
+  "Name": "Club Poll VM Power Control",
+  "IsCustom": true,
+  "DataActions": [],
+  "AssignableScopes": [
+    "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<RESOURCE_GROUP>"
+  ],
+  "NotDataActions": [],
+  "NotActions": [],
+  "Actions": [
+    "Microsoft.Compute/virtualMachines/read",
+    "Microsoft.Compute/virtualMachines/instanceView/read",
+    "Microsoft.Compute/virtualMachines/start/action",
+    "Microsoft.Compute/virtualMachines/deallocate/action"
+  ]
+}
