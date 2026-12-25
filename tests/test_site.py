@@ -114,7 +114,7 @@ with sync_playwright() as pw:
     check(all(fresh.locator(i).get_attribute('placeholder')=='가람\n나래' for i in ['#bulkNames','#voterText']),'placeholders use first two members')
     fresh.reload()
     check(fresh.locator('#rosterBody tr').count()==2,'roster link persists')
-    check(page.evaluate("JSON.stringify([legacyMember('a','임원진 · 부지부장'),legacyMember('b','전 지부장')].map(m=>[m.grade,m.note]))")=='[["부지부장","임원진"],["회원","전 지부장"]]','grades from older lists')
+    check(page.evaluate("JSON.stringify([legacyMember('a','임원진 · 부지부장'),legacyMember('b','전 지부장'),legacyMember('c','임원진','회원'),legacyMember('d','','게스트')].map(m=>[m.grade,m.note]))")=='[["부지부장",""],["회원","전 지부장"],["임원진",""],["게스트",""]]','grades from older lists')
     fresh.goto('about:blank')
     fresh.goto(url+'#m=%%%')
     check(fresh.locator('#rosterBody tr').count()==2,'broken link keeps roster')

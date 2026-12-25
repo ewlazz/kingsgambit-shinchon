@@ -100,7 +100,7 @@ dialog{border:1px solid var(--line);border-radius:12px;width:min(420px,90vw);pad
 </section>
 <section id="roster" class="page">
 <header><div><h1>전체 멤버</h1></div><div class="toolbar"><button class="btn danger hidden" id="removeDemo">예시 명단 지우기</button><button class="btn" id="linkBtn">명단 링크 복사</button><button class="btn" id="backupBtn">JSON 백업</button><button class="btn" id="restoreBtn">백업 가져오기</button><button class="btn primary" id="exportRoster">명단 CSV</button><input type="file" id="restoreFile" accept=".json,application/json" hidden></div></header>
-<div class="roster-layout"><div class="panel panel-pad"><h2>멤버 추가</h2><div class="field"><label for="newName">이름</label><input type="text" id="newName" placeholder="이름 또는 고유 식별자"></div><div class="field"><label for="newNote">메모 (선택)</label><input type="text" id="newNote" placeholder="학번, 기수 등 필요한 정보"></div><div class="field"><label for="newGrade">등급</label><select id="newGrade"><option>지부장</option><option>부지부장</option><option>회원</option><option selected>게스트</option></select></div><button id="addMember" class="btn primary">추가</button><div class="section-gap"><h2>여러 명 추가</h2><textarea id="bulkNames" aria-label="여러 멤버 이름" placeholder="한 줄에 한 명"></textarea><div class="field section-gap"><label for="bulkGrade">등급</label><select id="bulkGrade"><option>지부장</option><option>부지부장</option><option>회원</option><option selected>게스트</option></select></div><button id="bulkAdd" class="btn primary">명단 가져오기</button></div></div>
+<div class="roster-layout"><div class="panel panel-pad"><h2>멤버 추가</h2><div class="field"><label for="newName">이름</label><input type="text" id="newName" placeholder="이름 또는 고유 식별자"></div><div class="field"><label for="newNote">메모 (선택)</label><input type="text" id="newNote" placeholder="학번, 기수 등 필요한 정보"></div><div class="field"><label for="newGrade">등급</label><select id="newGrade"><option>지부장</option><option>부지부장</option><option>임원진</option><option>회원</option><option selected>게스트</option></select></div><button id="addMember" class="btn primary">추가</button><div class="section-gap"><h2>여러 명 추가</h2><textarea id="bulkNames" aria-label="여러 멤버 이름" placeholder="한 줄에 한 명"></textarea><div class="field section-gap"><label for="bulkGrade">등급</label><select id="bulkGrade"><option>지부장</option><option>부지부장</option><option>임원진</option><option>회원</option><option selected>게스트</option></select></div><button id="bulkAdd" class="btn primary">명단 가져오기</button></div></div>
 <div class="panel table-panel"><div class="searchbar"><div><h2>등록된 멤버 <span id="rosterCount">0</span>명</h2></div><input type="search" id="search" aria-label="멤버 검색" placeholder="이름·등급·메모 검색"></div><div class="table-wrap"><table><thead><tr><th>이름</th><th>등급</th><th class="note-col">메모</th><th style="text-align:right">편집</th></tr></thead><tbody id="rosterBody"></tbody></table><div class="empty" id="rosterEmpty"><strong>등록된 멤버 없음</strong></div></div></div></div>
 </section>
 <section id="automation" class="page">
@@ -109,24 +109,25 @@ dialog{border:1px solid var(--line);border-radius:12px;width:min(420px,90vw);pad
 <div class="panel panel-pad"><h2>연결 순서</h2><ol class="step-list"><li><span class="num">1</span><div><b>설정 파일 넣기</b><code>poll-config.json</code></div></li><li><span class="num">2</span><div><b>화면 맞추기</b><code>02-calibrate.cmd</code></div></li><li><span class="num">3</span><div><b>등록 전 시험</b><code>03-dry-run.cmd</code></div></li><li><span class="num">4</span><div><b>테스트방 등록</b><code>03b-test-submit.cmd</code></div></li><li><span class="num">5</span><div><b>절전 해제 시험</b><code>03c-wake-test.cmd</code></div></li><li><span class="num">6</span><div><b>예약 켜기</b><code>04-schedule.cmd</code></div></li><li><span class="num">7</span><div><b>예약 끄기</b><code>05-unschedule.cmd</code></div></li></ol></div></div>
 </section>
 </main></div>
-<dialog id="editDialog"><form method="dialog" id="editForm"><h2>멤버 편집</h2><div class="field"><label for="editName">이름</label><input type="text" id="editName" required></div><div class="field"><label for="editGrade">등급</label><select id="editGrade"><option>지부장</option><option>부지부장</option><option>회원</option><option selected>게스트</option></select></div><div class="field"><label for="editNote">메모</label><input type="text" id="editNote"></div><div class="dialog-actions"><button value="cancel" class="btn" formnovalidate>취소</button><button value="save" class="btn primary">저장</button></div></form></dialog>
+<dialog id="editDialog"><form method="dialog" id="editForm"><h2>멤버 편집</h2><div class="field"><label for="editName">이름</label><input type="text" id="editName" required></div><div class="field"><label for="editGrade">등급</label><select id="editGrade"><option>지부장</option><option>부지부장</option><option>임원진</option><option>회원</option><option selected>게스트</option></select></div><div class="field"><label for="editNote">메모</label><input type="text" id="editNote"></div><div class="dialog-actions"><button value="cancel" class="btn" formnovalidate>취소</button><button value="save" class="btn primary">저장</button></div></form></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
 const STORE='club-roster-v1';
-const initial=()=>({members:[],votersText:'',compared:false,decisions:{},lastResult:null,config:{room:'',title:'{date} (목) 정모',options:['정모 + 뒷풀이 참가','정모 참가','불참'],days:['Monday'],time:'11:00',closeTime:'21:00',timeZone:'Korea Standard Time'}});
+const initial=()=>({gradeVersion:2,members:[],votersText:'',compared:false,decisions:{},lastResult:null,config:{room:'',title:'{date} (목) 정모',options:['정모 + 뒷풀이 참가','정모 참가','불참'],days:['Monday'],time:'11:00',closeTime:'21:00',timeZone:'Korea Standard Time'}});
 let state=initial();
 let storageWarning='';
 const key=s=>String(s).normalize('NFC').trim();const names=s=>String(s).split(/\r\n|\n|\r/).map(key).filter(Boolean);const esc=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const unique=a=>[...new Set(a)];
-const GRADES=['지부장','부지부장','회원','게스트'];
+const GRADES=['지부장','부지부장','임원진','회원','게스트'];
 const makeMember=(name,note='',grade='게스트')=>({id:typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2),name:key(name),note:String(note).trim(),grade:GRADES.includes(grade)?grade:'게스트'});
-// Lists saved before grades existed: take the title out of the note, otherwise a regular member.
-function legacyMember(name,note){
+// Lists saved before the current grades: move titles written in the note into the grade.
+function legacyMember(name,note,grade='회원'){
  const parts=String(note).split('·').map(x=>x.trim());
- const grade=GRADES.slice(0,2).find(g=>parts.includes(g));
- return makeMember(name,grade?parts.filter(x=>x!==grade).join(' · '):note,grade||'회원');
+ const titles=GRADES.slice(0,3);
+ const title=titles.find(g=>parts.includes(g));
+ return makeMember(name,title?parts.filter(x=>!titles.includes(x)).join(' · '):note,title&&grade==='회원'?title:grade);
 }
 const byGrade=list=>[...list].sort((a,b)=>GRADES.indexOf(a.grade)-GRADES.indexOf(b.grade));
 const gradeOptions=g=>GRADES.map(x=>'<option'+(x===g?' selected':'')+'>'+x+'</option>').join('');
@@ -138,7 +139,7 @@ function normalizeState(data){
  const result=initial(),seen=new Set(),ids=new Set();
  for(const m of data.members){
   if(!m||typeof m.name!=='string'||!key(m.name)||seen.has(key(m.name)))throw new Error('잘못된 이름 또는 중복 이름');
-  const note=typeof m.note==='string'?m.note:'';const entry=GRADES.includes(m.grade)?makeMember(m.name,note,m.grade):legacyMember(m.name,note);
+  const note=typeof m.note==='string'?m.note:'';const entry=data.gradeVersion===2?makeMember(m.name,note,m.grade):legacyMember(m.name,note,m.grade);
   if(typeof m.id==='string'&&m.id&&!ids.has(m.id))entry.id=m.id;
   ids.add(entry.id);seen.add(entry.name);result.members.push(entry);
  }
@@ -272,14 +273,14 @@ $('removeDemo').onclick=()=>{if(!confirm('메모가 예시인 가상 멤버만 �
 $('backupBtn').onclick=()=>download('club-backup.json',JSON.stringify(state,null,2),'application/json');
 // The roster travels in the part of the address after '#', which browsers never send to the server.
 function encodeRoster(members){
- const bytes=new TextEncoder().encode(members.map(m=>[m.name,m.note,GRADES.indexOf(m.grade)].map(v=>String(v).replace(/[\t\r\n]/g,' ')).join('\t')).join('\n'));
+ const bytes=new TextEncoder().encode(members.map(m=>[m.name,m.note,m.grade].map(v=>v.replace(/[\t\r\n]/g,' ')).join('\t')).join('\n'));
  return btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 function decodeRoster(text){
  const raw=atob(text.replace(/-/g,'+').replace(/_/g,'/'));
  const lines=new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(raw,c=>c.charCodeAt(0))).split('\n');
  const seen=new Set();
- return lines.map(l=>l.split('\t')).filter(([n])=>key(n)&&!seen.has(key(n))&&seen.add(key(n))).map(([n,note,g])=>GRADES[g]?makeMember(n,note||'',GRADES[g]):legacyMember(n,note||''));
+ return lines.map(l=>l.split('\t')).filter(([n])=>key(n)&&!seen.has(key(n))&&seen.add(key(n))).map(([n,note,g])=>GRADES.includes(g)?makeMember(n,note||'',g):legacyMember(n,note||'',['지부장','부지부장','회원','게스트'][g]));
 }
 $('linkBtn').onclick=async()=>{
  if(!state.members.length){toast('등록된 멤버가 없습니다.');return}
